@@ -9,8 +9,8 @@ import { setSession } from '@/lib/auth'
 const router = useRouter()
 const route = useRoute()
 
-const username = ref('')
-const password = ref('')
+const username = ref('admin')
+const password = ref('admin123')
 const error = ref('')
 const submitting = ref(false)
 
