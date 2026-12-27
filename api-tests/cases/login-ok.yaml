@@ -1,0 +1,14 @@
+case: login-ok
+title: 登录成功
+feature: 认证
+env: test
+operation: login
+method: POST
+path: /api/auth/login
+request:
+  body: { username: "{{ADMIN_USER}}", password: "{{ADMIN_PASSWORD}}" }
+assert:
+  - { status: 200, source: schema }
+extract: [{ name: token, from: data.token }]
+pre: [{ type: wait, ms: 50 }]
+category: 冒烟

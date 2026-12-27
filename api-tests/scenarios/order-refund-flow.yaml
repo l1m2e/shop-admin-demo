@@ -1,0 +1,145 @@
+scenario: order-refund-flow
+title: 订单退款流程
+feature: 订单
+description: 管理员下单、支付后退款；含退款原因为空的反例
+env: test
+options:
+  onError: end
+  saveReportDetail: all
+tags: []
+pre:
+  - type: script
+    code: |-
+      // 检查登录态（由 dsh-api-test 生成）：token 缺失或临期时快速失败；插件运行前会自动登录并注入环境变量 token。
+      const token = pm.environment.get('token')
+      if (!token) throw new Error('登录态缺失：环境变量 token 未设置。通过插件「运行」会在启动前自动登录注入。')
+      const segments = token.split(".")
+      if (segments.length === 3) {
+        let payload = null
+        try {
+          const base64 = segments[1].replace(/-/g, "+").replace(/_/g, "/")
+          payload = JSON.parse(decodeURIComponent(escape(atob(base64))))
+        } catch (decodeError) { payload = null }
+        if (payload && payload.exp !== undefined) {
+          const remainingMs = payload.exp * 1000 - Date.now()
+          pm.expect(remainingMs, '登录态剩余有效期不足 60 秒，请重新运行以刷新').to.be.above(60000)
+        }
+      }
+    extracts: []
+post: []
+variables: []
+steps:
+  - kind: http
+    name: 创建订单
+    operation: createOrder
+    method: POST
+    path: /api/orders
+    request:
+      headers:
+        Authorization: Bearer {{token}}
+      query: {}
+      path: {}
+      body:
+        items:
+          - skuId: 1003
+            quantity: 1
+        remark: 退款流程测试
+    extract:
+      - name: orderId
+        from: data.id
+    assert:
+      - status: 201
+        source: inferred
+      - json:
+          path: data.status
+          op: eq
+          value: created
+        source: inferred
+    provenance:
+      frontend:
+        - file: frontend/src/components/CreateOrderDialog.vue
+      backend:
+        - file: backend/src/domain/orders.ts
+      spec:
+        - createOrder
+  - kind: http
+    name: 支付
+    operation: payOrder
+    method: POST
+    path: /api/orders/{orderId}/pay
+    request:
+      headers:
+        Authorization: Bearer {{token}}
+      query: {}
+      path:
+        orderId: "{{orderId}}"
+      body:
+        method: alipay
+    extract: []
+    assert:
+      - status: 200
+        source: inferred
+      - json:
+          path: data.status
+          op: eq
+          value: paid
+        source: inferred
+    provenance:
+      frontend:
+        - file: frontend/src/components/PayOrderDialog.vue
+      backend:
+        - file: backend/src/domain/orders.ts
+      spec:
+        - payOrder
+  - kind: http
+    name: 退款
+    operation: refundOrder
+    method: POST
+    path: /api/orders/{orderId}/refund
+    request:
+      headers:
+        Authorization: Bearer {{token}}
+      query: {}
+      path:
+        orderId: "{{orderId}}"
+      body:
+        reason: 质量问题退货
+    extract: []
+    assert:
+      - status: 200
+        source: inferred
+      - json:
+          path: data.status
+          op: eq
+          value: refunded
+        source: inferred
+    provenance:
+      frontend:
+        - file: frontend/src/components/RefundOrderDialog.vue
+      backend:
+        - file: backend/src/domain/orders.ts
+          note: paid → refunded，恢复库存
+      spec:
+        - refundOrder
+cases:
+  - name: 退款-原因为空
+    patch:
+      step: 退款
+      request:
+        headers: {}
+        query: {}
+        path: {}
+        body:
+          reason: ""
+    assert:
+      - status: 400
+        source: inferred
+      - json:
+          path: code
+          op: eq
+          value: 20001
+        source: inferred
+apifox:
+  scenarioId: "9185788"
+  endpointIds:
+    登录: "549561430"

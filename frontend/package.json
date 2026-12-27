@@ -1,0 +1,31 @@
+{
+  "name": "@shop-admin/frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc -b",
+    "gen": "kubb generate"
+  },
+  "dependencies": {
+    "reka-ui": "^2.12.0",
+    "vue": "^3.5.47",
+    "vue-router": "^5.7.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@kubb/core": "^5.41.7",
+    "@kubb/plugin-fetch": "^6.10.0",
+    "@kubb/plugin-ts": "^6.0.14",
+    "@kubb/plugin-zod": "^5.14.2",
+    "@types/node": "^26.6.12",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "kubb": "^5.41.7",
+    "typescript": "^5.9.0",
+    "vite": "^8.4.4",
+    "vue-tsc": "^3.4.3"
+  }
+}

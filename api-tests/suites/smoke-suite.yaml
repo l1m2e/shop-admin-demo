@@ -1,0 +1,9 @@
+suite: smoke-suite
+title: 冒烟套件
+env: test
+priority: 1
+tags: [smoke]
+items:
+  - { scenario: order-ship-flow, stopOnFail: true }
+  - { scenario: checkout-flow }
+run: { iterationCount: 2 }

@@ -1,0 +1,125 @@
+scenario: checkout-flow
+title: 条件循环下单
+feature: 订单
+env: test
+options:
+  onError: continue
+  saveReportDetail: error
+priority: 1
+tags:
+  - smoke
+  - nightly
+pre:
+  - type: script
+    code: |-
+      // 检查登录态（由 dsh-api-test 生成）：token 缺失或临期时快速失败；插件运行前会自动登录并注入环境变量 token。
+      const token = pm.environment.get('token')
+      if (!token) throw new Error('登录态缺失：环境变量 token 未设置。通过插件「运行」会在启动前自动登录注入。')
+      const segments = token.split(".")
+      if (segments.length === 3) {
+        let payload = null
+        try {
+          const base64 = segments[1].replace(/-/g, "+").replace(/_/g, "/")
+          payload = JSON.parse(decodeURIComponent(escape(atob(base64))))
+        } catch (decodeError) { payload = null }
+        if (payload && payload.exp !== undefined) {
+          const remainingMs = payload.exp * 1000 - Date.now()
+          pm.expect(remainingMs, '登录态剩余有效期不足 60 秒，请重新运行以刷新').to.be.above(60000)
+        }
+      }
+    extracts: []
+  - type: wait
+    ms: 100
+    extracts: []
+  - type: script
+    code: pm.variables.set('startedAt', Date.now())
+    extracts: []
+post:
+  - type: script
+    code: console.log('done')
+    extracts: []
+dataFile: orders.csv
+variables: []
+steps:
+  - kind: http
+    name: 创建订单
+    operation: createOrder
+    method: POST
+    path: /api/orders
+    request:
+      headers:
+        Authorization: Bearer {{token}}
+      query: {}
+      path: {}
+      body:
+        items:
+          - skuId: 1001
+            quantity: 1
+    extract:
+      - name: orderId
+        from: data.id
+    assert:
+      - status: 201
+        source: inferred
+    provenance:
+      frontend: []
+      backend: []
+      spec:
+        - createOrder
+  - kind: loop
+    name: 轮询订单
+    steps:
+      - kind: http
+        name: 查询订单
+        operation: getOrder
+        method: GET
+        path: /api/orders/{orderId}
+        request:
+          headers:
+            Authorization: Bearer {{token}}
+          query: {}
+          path:
+            orderId: "{{orderId}}"
+        assert:
+          - status: 200
+            source: inferred
+        provenance:
+          frontend: []
+          backend: []
+          spec:
+            - getOrder
+    count: 3
+    onError: continue
+    breakWhen:
+      left: "{{orderId}}"
+      op: isEmpty
+      right: ""
+  - kind: group
+    name: 收尾
+    steps:
+      - kind: http
+        name: 取消订单
+        operation: cancelOrder
+        method: POST
+        path: /api/orders/{orderId}/cancel
+        request:
+          headers:
+            Authorization: Bearer {{token}}
+          query: {}
+          path:
+            orderId: "{{orderId}}"
+          body:
+            reason: 测试清理
+        assert:
+          - status: 200
+            source: inferred
+        provenance:
+          frontend: []
+          backend: []
+          spec:
+            - cancelOrder
+cases: []
+apifox:
+  scenarioId: "9233525"
+  endpointIds:
+    查询订单: "549561434"

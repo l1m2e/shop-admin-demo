@@ -1,0 +1,1824 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "购物后台 API",
+    "version": "0.1.0",
+    "description": "购物管理后台的 HTTP/JSON 接口。所有响应使用统一信封 `{ code, message, data }`：`code` 为业务错误码，HTTP 状态码表达协议语义。\n\n鉴权：`POST /api/auth/login` 获得 token，其余接口带 `Authorization: Bearer <token>`。\n\n订单状态机：created → paid → shipped → completed；created → cancelled；paid → refunded。非法流转返回 409。\n\n| code | 含义 | HTTP |\n|---|---|---|\n| 0 | 成功 | - |\n| 10001 | 未登录或登录已过期 | 401 |\n| 10002 | 用户名或密码错误 | 401 |\n| 10003 | 无权限（例如 operator 退款） | 403 |\n| 20001 | 参数校验失败，data.details 为字段级错误 | 400 |\n| 30001 | 订单不存在 | 404 |\n| 30002 | 当前状态不允许该操作 | 409 |\n| 30003 | 商品库存不足 | 409 |\n| 30004 | 商品不存在 | 404 |\n| 40400 | 接口不存在 | 404 |\n| 50000 | 服务器内部错误 | 500 |"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3100"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "登录接口返回的 token"
+      }
+    },
+    "schemas": {
+      "LoginEnvelope": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 0
+          },
+          "message": {
+            "type": "string",
+            "example": "ok"
+          },
+          "data": {
+            "$ref": "#/components/schemas/LoginData"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ]
+      },
+      "LoginData": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "example": "5f1c0a2e-3b7d-4e1f-9a8c-0d2b4e6f8a1c"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "example": 3600
+          },
+          "user": {
+            "$ref": "#/components/schemas/AuthUser"
+          }
+        },
+        "required": [
+          "token",
+          "expiresIn",
+          "user"
+        ]
+      },
+      "AuthUser": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "example": 1
+          },
+          "username": {
+            "type": "string",
+            "example": "admin"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "operator"
+            ],
+            "description": "admin 可执行退款，operator 不能。",
+            "example": "admin"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "role"
+        ]
+      },
+      "ErrorEnvelope": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "description": "业务错误码，见 README 错误码表",
+            "example": 30002
+          },
+          "message": {
+            "type": "string",
+            "example": "订单当前状态为 created，不能执行「发货」"
+          },
+          "data": {
+            "description": "校验失败时为 { details: ErrorDetail[] }，其余为 null",
+            "example": null
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "LoginRequest": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 1,
+            "example": "admin"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "example": "admin123"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ]
+      },
+      "SkuListEnvelope": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 0
+          },
+          "message": {
+            "type": "string",
+            "example": "ok"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Sku"
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ]
+      },
+      "Sku": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "example": 1001
+          },
+          "productName": {
+            "type": "string",
+            "example": "机械键盘 87 键"
+          },
+          "unitPrice": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "example": 299
+          },
+          "stock": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 50
+          }
+        },
+        "required": [
+          "id",
+          "productName",
+          "unitPrice",
+          "stock"
+        ]
+      },
+      "SkuEnvelope": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 0
+          },
+          "message": {
+            "type": "string",
+            "example": "ok"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Sku"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ]
+      },
+      "CreateSkuRequest": {
+        "type": "object",
+        "properties": {
+          "productName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "example": "USB-C 扩展坞"
+          },
+          "unitPrice": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "example": 199
+          },
+          "stock": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 30
+          }
+        },
+        "required": [
+          "productName",
+          "unitPrice",
+          "stock"
+        ]
+      },
+      "UpdateSkuRequest": {
+        "type": "object",
+        "properties": {
+          "productName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "example": "USB-C 八合一扩展坞"
+          },
+          "unitPrice": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "example": 189
+          },
+          "stock": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "绝对值，补货/修正库存用",
+            "example": 66
+          }
+        }
+      },
+      "OrderPageEnvelope": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 0
+          },
+          "message": {
+            "type": "string",
+            "example": "ok"
+          },
+          "data": {
+            "$ref": "#/components/schemas/OrderPage"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ]
+      },
+      "OrderPage": {
+        "type": "object",
+        "properties": {
+          "list": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Order"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "example": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "example": 20
+          },
+          "total": {
+            "type": "integer",
+            "example": 5
+          }
+        },
+        "required": [
+          "list",
+          "page",
+          "pageSize",
+          "total"
+        ]
+      },
+      "Order": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "example": 1024
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "created",
+              "paid",
+              "shipped",
+              "completed",
+              "cancelled",
+              "refunded"
+            ],
+            "description": "订单状态。流转：created → paid → shipped → completed；created → cancelled；paid → refunded。",
+            "example": "paid"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderItem"
+            }
+          },
+          "totalAmount": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "example": 598
+          },
+          "buyer": {
+            "type": "string",
+            "example": "admin"
+          },
+          "remark": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "请尽快发货"
+          },
+          "paymentMethod": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "wechat",
+              "alipay",
+              null
+            ],
+            "example": "wechat"
+          },
+          "shipping": {
+            "$ref": "#/components/schemas/Shipping"
+          },
+          "refund": {
+            "$ref": "#/components/schemas/Refund"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-17T09:00:00.000Z"
+          },
+          "paidAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "example": "2026-12-17T09:05:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "items",
+          "totalAmount",
+          "buyer",
+          "remark",
+          "paymentMethod",
+          "shipping",
+          "refund",
+          "createdAt",
+          "paidAt"
+        ]
+      },
+      "OrderItem": {
+        "type": "object",
+        "properties": {
+          "skuId": {
+            "type": "integer",
+            "example": 1001
+          },
+          "productName": {
+            "type": "string",
+            "example": "机械键盘 87 键"
+          },
+          "quantity": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "example": 2
+          },
+          "unitPrice": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "example": 299
+          }
+        },
+        "required": [
+          "skuId",
+          "productName",
+          "quantity",
+          "unitPrice"
+        ]
+      },
+      "Shipping": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "carrier": {
+            "type": "string",
+            "example": "SF"
+          },
+          "trackingNo": {
+            "type": "string",
+            "example": "SF1234567890"
+          },
+          "shippedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-17T10:00:00.000Z"
+          }
+        },
+        "required": [
+          "carrier",
+          "trackingNo",
+          "shippedAt"
+        ]
+      },
+      "Refund": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "客户主动退货"
+          },
+          "refundedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-17T11:00:00.000Z"
+          }
+        },
+        "required": [
+          "reason",
+          "refundedAt"
+        ]
+      },
+      "OrderEnvelope": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 0
+          },
+          "message": {
+            "type": "string",
+            "example": "ok"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Order"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ]
+      },
+      "CreateOrderRequest": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreateOrderItem"
+            },
+            "minItems": 1,
+            "example": [
+              {
+                "skuId": 1001,
+                "quantity": 2
+              }
+            ]
+          },
+          "remark": {
+            "type": "string",
+            "maxLength": 200,
+            "example": "请尽快发货"
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "CreateOrderItem": {
+        "type": "object",
+        "properties": {
+          "skuId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "example": 1001
+          },
+          "quantity": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 99,
+            "example": 2
+          }
+        },
+        "required": [
+          "skuId",
+          "quantity"
+        ]
+      },
+      "PayOrderRequest": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "wechat",
+              "alipay"
+            ],
+            "example": "wechat"
+          }
+        },
+        "required": [
+          "method"
+        ]
+      },
+      "ShipOrderRequest": {
+        "type": "object",
+        "properties": {
+          "carrier": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50,
+            "example": "SF"
+          },
+          "trackingNo": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 50,
+            "example": "SF1234567890"
+          }
+        },
+        "required": [
+          "carrier",
+          "trackingNo"
+        ]
+      },
+      "RefundOrderRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "example": "客户主动退货"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "StatsOverviewEnvelope": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 0
+          },
+          "message": {
+            "type": "string",
+            "example": "ok"
+          },
+          "data": {
+            "$ref": "#/components/schemas/StatsOverview"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ]
+      },
+      "StatsOverview": {
+        "type": "object",
+        "properties": {
+          "todayOrders": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "今天（服务器本地日期）创建的订单数",
+            "example": 1
+          },
+          "todayRevenue": {
+            "type": "number",
+            "minimum": 0,
+            "description": "今天创建订单的金额合计，与订单状态无关",
+            "example": 598
+          },
+          "pendingCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "状态为 created（待支付）的订单数",
+            "example": 1
+          },
+          "shippingCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "状态为 paid（待发货）的订单数",
+            "example": 1
+          },
+          "completedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "状态为 completed 的订单数",
+            "example": 1
+          },
+          "totalRevenue": {
+            "type": "number",
+            "minimum": 0,
+            "description": "全部订单的金额合计",
+            "example": 2388
+          },
+          "statusCounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatusCount"
+            },
+            "description": "每个状态的订单数，数量为 0 的状态也会出现",
+            "example": [
+              {
+                "status": "created",
+                "count": 1
+              },
+              {
+                "status": "paid",
+                "count": 1
+              },
+              {
+                "status": "shipped",
+                "count": 1
+              },
+              {
+                "status": "completed",
+                "count": 1
+              },
+              {
+                "status": "cancelled",
+                "count": 0
+              },
+              {
+                "status": "refunded",
+                "count": 1
+              }
+            ]
+          },
+          "topProducts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TopProduct"
+            },
+            "maxItems": 5,
+            "description": "按销量倒序的热销商品，最多 5 个",
+            "example": [
+              {
+                "skuId": 1001,
+                "productName": "机械键盘 87 键",
+                "sold": 4
+              }
+            ]
+          }
+        },
+        "required": [
+          "todayOrders",
+          "todayRevenue",
+          "pendingCount",
+          "shippingCount",
+          "completedCount",
+          "totalRevenue",
+          "statusCounts",
+          "topProducts"
+        ],
+        "example": {
+          "todayOrders": 1,
+          "todayRevenue": 598,
+          "pendingCount": 1,
+          "shippingCount": 1,
+          "completedCount": 1,
+          "totalRevenue": 2388,
+          "statusCounts": [
+            {
+              "status": "created",
+              "count": 1
+            },
+            {
+              "status": "paid",
+              "count": 1
+            },
+            {
+              "status": "shipped",
+              "count": 1
+            },
+            {
+              "status": "completed",
+              "count": 1
+            },
+            {
+              "status": "cancelled",
+              "count": 0
+            },
+            {
+              "status": "refunded",
+              "count": 1
+            }
+          ],
+          "topProducts": [
+            {
+              "skuId": 1001,
+              "productName": "机械键盘 87 键",
+              "sold": 4
+            }
+          ]
+        }
+      },
+      "StatusCount": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "created",
+              "paid",
+              "shipped",
+              "completed",
+              "cancelled",
+              "refunded"
+            ],
+            "description": "订单状态。流转：created → paid → shipped → completed；created → cancelled；paid → refunded。",
+            "example": "paid"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 2
+          }
+        },
+        "required": [
+          "status",
+          "count"
+        ]
+      },
+      "TopProduct": {
+        "type": "object",
+        "properties": {
+          "skuId": {
+            "type": "integer",
+            "example": 1001
+          },
+          "productName": {
+            "type": "string",
+            "example": "机械键盘 87 键"
+          },
+          "sold": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 4
+          }
+        },
+        "required": [
+          "skuId",
+          "productName",
+          "sold"
+        ]
+      }
+    },
+    "parameters": {}
+  },
+  "paths": {
+    "/api/auth/login": {
+      "post": {
+        "operationId": "login",
+        "summary": "管理员登录，返回 Bearer token（有效期 3600 秒）",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "登录成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数校验失败",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 20001,
+                  "message": "参数校验失败",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "用户名或密码错误",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 10002,
+                  "message": "用户名或密码错误",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/skus": {
+      "get": {
+        "operationId": "listSkus",
+        "summary": "商品列表（创建订单时选择商品用；stock 为 0 的商品不可下单）",
+        "responses": {
+          "200": {
+            "description": "商品数组",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkuListEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 10001,
+                  "message": "缺少 Bearer token",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createSku",
+        "summary": "新增商品（仅 admin；商品名不可与现有商品重复，id 自动分配为现有最大 id + 1）",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSkuRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "创建成功的商品",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkuEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数校验失败（含商品名重复）",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 20001,
+                  "message": "参数校验失败",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 10001,
+                  "message": "缺少 Bearer token",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "仅 admin 可管理商品",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 10003,
+                  "message": "无权限执行该操作",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/skus/{skuId}": {
+      "patch": {
+        "operationId": "updateSku",
+        "summary": "修改商品（仅 admin；部分更新，stock 为绝对值，补货/修正库存用）",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "example": 1001
+            },
+            "required": true,
+            "name": "skuId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSkuRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "更新后的商品",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkuEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数校验失败（含商品名重复）",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 20001,
+                  "message": "参数校验失败",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 10001,
+                  "message": "缺少 Bearer token",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "仅 admin 可管理商品",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 10003,
+                  "message": "无权限执行该操作",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "商品不存在",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 30004,
+                  "message": "商品 1009 不存在",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders": {
+      "get": {
+        "operationId": "listOrders",
+        "summary": "订单列表（按 id 倒序分页；可按状态、关键字筛选，关键字匹配订单号、买家、备注、商品名）",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "created",
+                "paid",
+                "shipped",
+                "completed",
+                "cancelled",
+                "refunded"
+              ],
+              "description": "订单状态。流转：created → paid → shipped → completed；created → cancelled；paid → refunded。",
+              "example": "paid"
+            },
+            "required": false,
+            "description": "订单状态。流转：created → paid → shipped → completed；created → cancelled；paid → refunded。",
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 50,
+              "example": "键盘"
+            },
+            "required": false,
+            "name": "keyword",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "example": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "example": 20
+            },
+            "required": false,
+            "name": "pageSize",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "分页订单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderPageEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数校验失败",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 20001,
+                  "message": "参数校验失败",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已过期",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 10001,
+                  "message": "未登录或登录已过期",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createOrder",
+        "summary": "创建订单（状态 created，立即扣减库存）",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOrderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "创建成功的订单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数校验失败",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 20001,
+                  "message": "参数校验失败",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已过期",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 10001,
+                  "message": "未登录或登录已过期",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "商品不存在",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 30004,
+                  "message": "商品 1009 不存在",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "库存不足",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 30003,
+                  "message": "商品 1002 库存不足",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/{orderId}": {
+      "get": {
+        "operationId": "getOrder",
+        "summary": "订单详情",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "example": 1024
+            },
+            "required": true,
+            "name": "orderId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "订单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数校验失败",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 20001,
+                  "message": "参数校验失败",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已过期",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 10001,
+                  "message": "未登录或登录已过期",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "订单不存在",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 30001,
+                  "message": "订单不存在",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/{orderId}/pay": {
+      "post": {
+        "operationId": "payOrder",
+        "summary": "支付订单（created → paid）",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "example": 1024
+            },
+            "required": true,
+            "name": "orderId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayOrderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "支付后的订单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数校验失败",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 20001,
+                  "message": "参数校验失败",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已过期",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 10001,
+                  "message": "未登录或登录已过期",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "订单不存在",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 30001,
+                  "message": "订单不存在",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "当前状态不允许该操作",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 30002,
+                  "message": "订单当前状态为 created，不能执行「发货」",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/{orderId}/ship": {
+      "post": {
+        "operationId": "shipOrder",
+        "summary": "发货（paid → shipped）",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "example": 1024
+            },
+            "required": true,
+            "name": "orderId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShipOrderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "发货后的订单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数校验失败",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 20001,
+                  "message": "参数校验失败",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已过期",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 10001,
+                  "message": "未登录或登录已过期",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "订单不存在",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 30001,
+                  "message": "订单不存在",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "当前状态不允许该操作",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 30002,
+                  "message": "订单当前状态为 created，不能执行「发货」",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/{orderId}/complete": {
+      "post": {
+        "operationId": "completeOrder",
+        "summary": "确认完成（shipped → completed）",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "example": 1024
+            },
+            "required": true,
+            "name": "orderId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "完成后的订单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已过期",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 10001,
+                  "message": "未登录或登录已过期",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "订单不存在",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 30001,
+                  "message": "订单不存在",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "当前状态不允许该操作",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 30002,
+                  "message": "订单当前状态为 created，不能执行「发货」",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/{orderId}/refund": {
+      "post": {
+        "operationId": "refundOrder",
+        "summary": "退款（paid → refunded，恢复库存；仅 admin）",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "example": 1024
+            },
+            "required": true,
+            "name": "orderId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundOrderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "退款后的订单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数校验失败",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 20001,
+                  "message": "参数校验失败",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已过期",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 10001,
+                  "message": "未登录或登录已过期",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "仅 admin 可退款",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 10003,
+                  "message": "无权限执行该操作",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "订单不存在",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 30001,
+                  "message": "订单不存在",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "当前状态不允许该操作",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 30002,
+                  "message": "订单当前状态为 created，不能执行「发货」",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/{orderId}/cancel": {
+      "post": {
+        "operationId": "cancelOrder",
+        "summary": "取消未支付订单（created → cancelled，恢复库存）",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "example": 1024
+            },
+            "required": true,
+            "name": "orderId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取消后的订单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已过期",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 10001,
+                  "message": "未登录或登录已过期",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "订单不存在",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 30001,
+                  "message": "订单不存在",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "当前状态不允许该操作",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 30002,
+                  "message": "订单当前状态为 created，不能执行「发货」",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/stats/overview": {
+      "get": {
+        "operationId": "getStatsOverview",
+        "summary": "仪表盘统计（今日订单数/营收、待支付/待发货/已完成订单数、总营收、各状态订单数、热销商品 Top5）",
+        "responses": {
+          "200": {
+            "description": "统计概览",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatsOverviewEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已过期",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 10001,
+                  "message": "缺少 Bearer token",
+                  "data": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "webhooks": {}
+}

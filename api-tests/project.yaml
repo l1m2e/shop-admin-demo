@@ -1,0 +1,27 @@
+spec:
+  source: backend/openapi.yaml
+frontend:
+  root: frontend
+  generator: kubb
+  apiLayer: frontend/src/gen
+  router: frontend/src/router/index.ts
+  authInterceptor: frontend/src/lib/api.ts
+backend:
+  root: backend
+  routes: backend/src/routes
+auth:
+  loginOperation: login
+  headerName: Authorization
+  scheme: Bearer
+  tokenPointer: data.token
+  loginPath: /api/auth/login
+  loginBody:
+    username: "{{ADMIN_USER}}"
+    password: "{{ADMIN_PASSWORD}}"
+envs:
+  test:
+    baseUrl: http://localhost:3100
+apifox:
+  projectId: "9159398"
+  envIds:
+    test: 51164480

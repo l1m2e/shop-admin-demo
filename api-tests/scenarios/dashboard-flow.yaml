@@ -1,0 +1,71 @@
+scenario: dashboard-flow
+title: 仪表盘统计
+feature: 统计
+description: 登录后拉取仪表盘总览，校验关键统计字段存在
+env: test
+options:
+  onError: end
+  saveReportDetail: all
+tags: []
+pre:
+  - type: script
+    code: |-
+      // 检查登录态（由 dsh-api-test 生成）：token 缺失或临期时快速失败；插件运行前会自动登录并注入环境变量 token。
+      const token = pm.environment.get('token')
+      if (!token) throw new Error('登录态缺失：环境变量 token 未设置。通过插件「运行」会在启动前自动登录注入。')
+      const segments = token.split(".")
+      if (segments.length === 3) {
+        let payload = null
+        try {
+          const base64 = segments[1].replace(/-/g, "+").replace(/_/g, "/")
+          payload = JSON.parse(decodeURIComponent(escape(atob(base64))))
+        } catch (decodeError) { payload = null }
+        if (payload && payload.exp !== undefined) {
+          const remainingMs = payload.exp * 1000 - Date.now()
+          pm.expect(remainingMs, '登录态剩余有效期不足 60 秒，请重新运行以刷新').to.be.above(60000)
+        }
+      }
+    extracts: []
+post: []
+variables: []
+steps:
+  - kind: http
+    name: 拉取统计
+    operation: getStatsOverview
+    method: GET
+    path: /api/stats/overview
+    request:
+      headers:
+        Authorization: Bearer {{token}}
+      query: {}
+      path: {}
+    extract: []
+    assert:
+      - status: 200
+        source: schema
+      - schema: StatsOverviewEnvelope
+        source: schema
+      - json:
+          path: data.todayOrders
+          op: exists
+        source: inferred
+      - json:
+          path: data.topProducts
+          op: exists
+        source: inferred
+      - json:
+          path: data.statusCounts
+          op: exists
+        source: inferred
+    provenance:
+      frontend:
+        - file: frontend/src/views/DashboardView.vue
+      backend:
+        - file: backend/src/domain/stats.ts
+      spec:
+        - getStatsOverview
+cases: []
+apifox:
+  scenarioId: "9185787"
+  endpointIds:
+    登录: "549561430"

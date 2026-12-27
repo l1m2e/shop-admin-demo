@@ -1,0 +1,138 @@
+scenario: product-manage-flow
+title: 商品管理流程
+feature: 商品
+description: 管理员新建商品、补货、改价，并在列表中确认；含单价为零的反例
+env: test
+options:
+  onError: end
+  saveReportDetail: all
+tags: []
+pre:
+  - type: script
+    code: |-
+      // 检查登录态（由 dsh-api-test 生成）：token 缺失或临期时快速失败；插件运行前会自动登录并注入环境变量 token。
+      const token = pm.environment.get('token')
+      if (!token) throw new Error('登录态缺失：环境变量 token 未设置。通过插件「运行」会在启动前自动登录注入。')
+      const segments = token.split(".")
+      if (segments.length === 3) {
+        let payload = null
+        try {
+          const base64 = segments[1].replace(/-/g, "+").replace(/_/g, "/")
+          payload = JSON.parse(decodeURIComponent(escape(atob(base64))))
+        } catch (decodeError) { payload = null }
+        if (payload && payload.exp !== undefined) {
+          const remainingMs = payload.exp * 1000 - Date.now()
+          pm.expect(remainingMs, '登录态剩余有效期不足 60 秒，请重新运行以刷新').to.be.above(60000)
+        }
+      }
+    extracts: []
+post: []
+variables: []
+steps:
+  - kind: http
+    name: 新建商品
+    operation: createSku
+    method: POST
+    path: /api/skus
+    request:
+      headers:
+        Authorization: Bearer {{token}}
+      query: {}
+      path: {}
+      body:
+        productName: 无线充电器-{{$timestamp}}
+        unitPrice: 89
+        stock: 30
+    extract:
+      - name: skuId
+        from: data.id
+    assert:
+      - status: 201
+        source: inferred
+      - json:
+          path: data.stock
+          op: eq
+          value: 30
+        source: inferred
+    provenance:
+      frontend:
+        - file: frontend/src/views/ProductListView.vue
+          note: 新建商品对话框
+      backend:
+        - file: backend/src/routes/skus.ts
+      spec:
+        - createSku
+  - kind: http
+    name: 补货至 50
+    operation: updateSku
+    method: PATCH
+    path: /api/skus/{skuId}
+    request:
+      headers:
+        Authorization: Bearer {{token}}
+      query: {}
+      path:
+        skuId: "{{skuId}}"
+      body:
+        stock: 50
+    extract: []
+    assert:
+      - status: 200
+        source: inferred
+      - json:
+          path: data.stock
+          op: eq
+          value: 50
+        source: inferred
+    provenance:
+      frontend: []
+      backend:
+        - file: backend/src/domain/skus.ts
+      spec:
+        - updateSku
+  - kind: http
+    name: 商品列表
+    operation: listSkus
+    method: GET
+    path: /api/skus
+    request:
+      headers:
+        Authorization: Bearer {{token}}
+      query: {}
+      path: {}
+    extract: []
+    assert:
+      - status: 200
+        source: schema
+      - schema: SkuListEnvelope
+        source: schema
+    provenance:
+      frontend:
+        - file: frontend/src/views/ProductListView.vue
+      backend: []
+      spec:
+        - listSkus
+cases:
+  - name: 新建-单价为零
+    patch:
+      step: 新建商品
+      request:
+        headers: {}
+        query: {}
+        path: {}
+        body:
+          productName: 零元商品
+          unitPrice: 0
+          stock: 1
+    assert:
+      - status: 400
+        source: inferred
+      - json:
+          path: code
+          op: eq
+          value: 20001
+        source: inferred
+apifox:
+  scenarioId: "9185786"
+  endpointIds:
+    登录: "549561430"

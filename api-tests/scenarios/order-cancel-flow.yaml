@@ -1,0 +1,114 @@
+scenario: order-cancel-flow
+title: 订单取消流程
+feature: 订单
+description: 创建待支付订单后取消，恢复库存；含订单不存在的反例
+env: test
+options:
+  onError: end
+  saveReportDetail: all
+tags: []
+pre:
+  - type: script
+    code: |-
+      // 检查登录态（由 dsh-api-test 生成）：token 缺失或临期时快速失败；插件运行前会自动登录并注入环境变量 token。
+      const token = pm.environment.get('token')
+      if (!token) throw new Error('登录态缺失：环境变量 token 未设置。通过插件「运行」会在启动前自动登录注入。')
+      const segments = token.split(".")
+      if (segments.length === 3) {
+        let payload = null
+        try {
+          const base64 = segments[1].replace(/-/g, "+").replace(/_/g, "/")
+          payload = JSON.parse(decodeURIComponent(escape(atob(base64))))
+        } catch (decodeError) { payload = null }
+        if (payload && payload.exp !== undefined) {
+          const remainingMs = payload.exp * 1000 - Date.now()
+          pm.expect(remainingMs, '登录态剩余有效期不足 60 秒，请重新运行以刷新').to.be.above(60000)
+        }
+      }
+    extracts: []
+post: []
+variables: []
+steps:
+  - kind: http
+    name: 创建订单
+    operation: createOrder
+    method: POST
+    path: /api/orders
+    request:
+      headers:
+        Authorization: Bearer {{token}}
+      query: {}
+      path: {}
+      body:
+        items:
+          - skuId: 1001
+            quantity: 1
+        remark: 取消流程测试
+    extract:
+      - name: orderId
+        from: data.id
+    assert:
+      - status: 201
+        source: inferred
+      - json:
+          path: data.status
+          op: eq
+          value: created
+        source: inferred
+    provenance:
+      frontend:
+        - file: frontend/src/components/CreateOrderDialog.vue
+      backend:
+        - file: backend/src/domain/orders.ts
+      spec:
+        - createOrder
+  - kind: http
+    name: 取消订单
+    operation: cancelOrder
+    method: POST
+    path: /api/orders/{orderId}/cancel
+    request:
+      headers:
+        Authorization: Bearer {{token}}
+      query: {}
+      path:
+        orderId: "{{orderId}}"
+    extract: []
+    assert:
+      - status: 200
+        source: inferred
+      - json:
+          path: data.status
+          op: eq
+          value: cancelled
+        source: inferred
+    provenance:
+      frontend:
+        - file: frontend/src/views/OrderDetailView.vue
+          note: 取消按钮
+      backend:
+        - file: backend/src/domain/orders.ts
+          note: created → cancelled，恢复库存
+      spec:
+        - cancelOrder
+cases:
+  - name: 取消-订单不存在
+    patch:
+      step: 取消订单
+      request:
+        headers: {}
+        query: {}
+        path:
+          orderId: "99999"
+    assert:
+      - status: 404
+        source: inferred
+      - json:
+          path: code
+          op: eq
+          value: 30001
+        source: inferred
+apifox:
+  scenarioId: "9185789"
+  endpointIds:
+    登录: "549561430"
